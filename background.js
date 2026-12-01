@@ -1,17 +1,270 @@
 const SCENES_KEY = 'zetaCompanionScenesV1';
+const STATS_KEY = 'zetaCompanionStatsV1';
+const TRACKER_STATUS_KEY = 'zetaCompanionTrackerStatusV1';
+const HEARTBEAT_ALARM = 'zeta-companion-active-usage-heartbeat';
+const IDLE_THRESHOLD_SECONDS = 120;
+const MAX_CHECKPOINT_GAP_MS = 90 * 1000;
 
-chrome.runtime.onInstalled.addListener(async () => {
+let syncQueue = Promise.resolve();
+
+function enqueueSync(reason) {
+  syncQueue = syncQueue
+    .then(() => syncTracker(reason))
+    .catch((error) => console.error('이용 시간 감지 오류:', error));
+  return syncQueue;
+}
+
+function getLocalDateKey(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return year + '-' + month + '-' + day;
+}
+
+function addIntervalToDays(existingDays, startMs, endMs) {
+  const byDate = new Map();
+  for (const item of Array.isArray(existingDays) ? existingDays : []) {
+    byDate.set(item.date, (byDate.get(item.date) || 0) + (Number(item.seconds) || 0));
+  }
+
+  let cursor = startMs;
+  while (cursor < endMs) {
+    const current = new Date(cursor);
+    const nextMidnight = new Date(
+      current.getFullYear(),
+      current.getMonth(),
+      current.getDate() + 1
+    ).getTime();
+    const segmentEnd = Math.min(endMs, nextMidnight);
+    const seconds = Math.max(0, Math.round((segmentEnd - cursor) / 1000));
+    if (seconds > 0) {
+      const dateKey = getLocalDateKey(current);
+      byDate.set(dateKey, (byDate.get(dateKey) || 0) + seconds);
+    }
+    cursor = segmentEnd;
+  }
+
+  return [...byDate.entries()]
+    .map(([date, seconds]) => ({ date, seconds }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+async function readStats() {
+  const stored = await chrome.storage.local.get(STATS_KEY);
+  const raw = stored[STATS_KEY];
+  const stats = {
+    sessions: Array.isArray(raw?.sessions) ? raw.sessions : [],
+    activeSession: raw?.activeSession || null
+  };
+
+  // 이전 수동 타이머의 미완료 기록은 자동 측정 세션으로 오인하지 않도록 종료합니다.
+  const active = stats.activeSession;
+  if (active && (
+    !Number.isFinite(Number(active.startedAt)) ||
+    !Number.isFinite(Number(active.lastCheckpointAt)) ||
+    !Number.isFinite(Number(active.durationSeconds)) ||
+    !Array.isArray(active.days)
+  )) {
+    stats.activeSession = null;
+    await chrome.storage.local.set({ [STATS_KEY]: stats });
+  }
+
+  return stats;
+}
+
+async function saveStats(stats) {
+  await chrome.storage.local.set({ [STATS_KEY]: stats });
+}
+
+function checkpointActiveSession(active, now) {
+  const previous = Number(active.lastCheckpointAt);
+  const elapsed = now - previous;
+
+  if (!Number.isFinite(previous) || elapsed <= 0) {
+    active.lastCheckpointAt = now;
+    return false;
+  }
+
+  // 기기 절전이나 서비스 워커 장시간 중단 중의 시간을 잘못 합산하지 않습니다.
+  if (elapsed > MAX_CHECKPOINT_GAP_MS) {
+    active.lastCheckpointAt = now;
+    return false;
+  }
+
+  active.days = addIntervalToDays(active.days, previous, now);
+  active.durationSeconds = (Number(active.durationSeconds) || 0) + Math.round(elapsed / 1000);
+  active.lastCheckpointAt = now;
+  return true;
+}
+
+function finishActiveSession(stats, now) {
+  const active = stats.activeSession;
+  if (!active) return false;
+
+  checkpointActiveSession(active, now);
+  if ((Number(active.durationSeconds) || 0) > 0) {
+    stats.sessions.push({
+      id: active.id,
+      startedAt: active.startedAt,
+      endedAt: now,
+      durationSeconds: active.durationSeconds,
+      days: active.days,
+      measurement: 'active-tab'
+    });
+  }
+  stats.activeSession = null;
+  return true;
+}
+
+function startActiveSession(stats, now) {
+  stats.activeSession = {
+    id: crypto.randomUUID(),
+    startedAt: now,
+    lastCheckpointAt: now,
+    durationSeconds: 0,
+    days: [],
+    measurement: 'active-tab'
+  };
+}
+
+async function getActivitySnapshot() {
+  const values = await Promise.all([
+    chrome.idle.queryState(IDLE_THRESHOLD_SECONDS),
+    chrome.tabs.query({ active: true, lastFocusedWindow: true }),
+    chrome.windows.getLastFocused({ populate: false })
+  ]);
+
+  const idleState = values[0];
+  const activeTabs = values[1];
+  const focusedWindow = values[2];
+  const tab = activeTabs && activeTabs.length ? activeTabs[0] : null;
+  const tabUrl = String(tab?.url || tab?.pendingUrl || '');
+  const isZetaTab = /^https:\/\/zeta-ai\.io(?:\/|$)/i.test(tabUrl);
+  const windowFocused = focusedWindow?.focused === true && focusedWindow?.state !== 'minimized';
+
+  if (idleState === 'locked') {
+    return { eligible: false, reason: 'locked' };
+  }
+  if (idleState !== 'active') {
+    return { eligible: false, reason: 'idle' };
+  }
+  if (!windowFocused) {
+    return { eligible: false, reason: 'window-unfocused' };
+  }
+  if (!tab) {
+    return { eligible: false, reason: 'no-tab' };
+  }
+  if (!isZetaTab) {
+    return { eligible: false, reason: 'other-tab' };
+  }
+
+  return { eligible: true, reason: 'tracking' };
+}
+
+async function saveTrackerStatus(reason, isTracking) {
+  const stored = await chrome.storage.local.get(TRACKER_STATUS_KEY);
+  const previous = stored[TRACKER_STATUS_KEY];
+  if (previous?.reason === reason && previous?.isTracking === isTracking) return;
+
+  await chrome.storage.local.set({
+    [TRACKER_STATUS_KEY]: {
+      reason,
+      isTracking,
+      updatedAt: Date.now(),
+      idleThresholdSeconds: IDLE_THRESHOLD_SECONDS
+    }
+  });
+}
+
+async function syncTracker(_reason) {
+  const now = Date.now();
+  let snapshot;
+
+  try {
+    snapshot = await getActivitySnapshot();
+  } catch (error) {
+    console.warn('제타 탭 상태를 확인하지 못했습니다:', error);
+    snapshot = { eligible: false, reason: 'unavailable' };
+  }
+
+  const stats = await readStats();
+  const active = stats.activeSession;
+  let statsChanged = false;
+
+  if (snapshot.eligible) {
+    if (!active) {
+      startActiveSession(stats, now);
+      statsChanged = true;
+    } else {
+      const gap = now - Number(active.lastCheckpointAt);
+      if (gap > MAX_CHECKPOINT_GAP_MS) {
+        // 장시간 중단된 구간을 제외하고 새로운 측정 구간을 시작합니다.
+        finishActiveSession(stats, Number(active.lastCheckpointAt));
+        startActiveSession(stats, now);
+        statsChanged = true;
+      } else if (checkpointActiveSession(active, now)) {
+        statsChanged = true;
+      }
+    }
+  } else if (active) {
+    finishActiveSession(stats, now);
+    statsChanged = true;
+  }
+
+  if (statsChanged) await saveStats(stats);
+  await saveTrackerStatus(snapshot.reason, snapshot.eligible && Boolean(stats.activeSession));
+}
+
+async function ensureHeartbeatAlarm() {
+  const existing = await chrome.alarms.get(HEARTBEAT_ALARM);
+  if (!existing) {
+    await chrome.alarms.create(HEARTBEAT_ALARM, {
+      delayInMinutes: 1,
+      periodInMinutes: 1
+    });
+  }
+}
+
+async function initializeTracker() {
+  chrome.idle.setDetectionInterval(IDLE_THRESHOLD_SECONDS);
+  await ensureHeartbeatAlarm();
+  await enqueueSync('service-worker-start');
+}
+
+chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch((error) => {
     console.warn('사이드 패널 동작 설정 실패:', error);
   });
-  const stored = await chrome.storage.local.get(SCENES_KEY);
-  if (!Array.isArray(stored[SCENES_KEY])) {
-    await chrome.storage.local.set({ [SCENES_KEY]: [] });
-  }
+
+  chrome.storage.local.get(SCENES_KEY).then((stored) => {
+    if (!Array.isArray(stored[SCENES_KEY])) {
+      return chrome.storage.local.set({ [SCENES_KEY]: [] });
+    }
+  }).catch((error) => console.error('장면 저장소 초기화 실패:', error));
+
+  initializeTracker().catch((error) => console.error('이용 시간 감지 초기화 실패:', error));
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  initializeTracker().catch((error) => console.error('이용 시간 감지 재시작 실패:', error));
+});
+
+chrome.tabs.onActivated.addListener(() => enqueueSync('tab-activated'));
+chrome.tabs.onUpdated.addListener((_tabId, changeInfo) => {
+  if (changeInfo.url || changeInfo.status === 'complete') enqueueSync('tab-updated');
+});
+chrome.tabs.onRemoved.addListener(() => enqueueSync('tab-removed'));
+chrome.tabs.onReplaced.addListener(() => enqueueSync('tab-replaced'));
+chrome.windows.onFocusChanged.addListener(() => enqueueSync('window-focus-changed'));
+chrome.idle.onStateChanged.addListener(() => enqueueSync('idle-state-changed'));
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === HEARTBEAT_ALARM) enqueueSync('heartbeat');
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type !== 'ZETA_COMPANION_SAVE_SCENE') return false;
+
   (async () => {
     try {
       const text = String(message.scene?.text || '').trim();
@@ -32,5 +285,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       sendResponse({ ok: false, error: error instanceof Error ? error.message : '장면 저장에 실패했습니다.' });
     }
   })();
+
   return true;
 });
+
+// 이벤트 리스너를 모두 등록한 뒤 서비스 워커가 시작될 때 상태를 복구합니다.
+initializeTracker().catch((error) => console.error('이용 시간 감지 시작 실패:', error));
