@@ -32,7 +32,7 @@
 
   function selectionText() {
     const selection = window.getSelection();
-    return selection && !selection.isCollapsed ? selection.toString().replace(/\\u00a0/g, ' ').trim() : '';
+    return selection && !selection.isCollapsed ? selection.toString().replace(/\u00a0/g, ' ').trim() : '';
   }
 
   function updateButton() {
