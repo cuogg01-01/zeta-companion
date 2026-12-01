@@ -300,9 +300,9 @@ async function handleBrowserStartup() {
   await initializeTracker();
 }
 
-chrome.runtime.onStartup.addListener(() => {
-  handleBrowserStartup().catch((error) => console.error('브라우저 재시작 처리 실패:', error));
-});
+chrome.runtime.onStartup.addListener(() =>
+  handleBrowserStartup().catch((error) => console.error('브라우저 재시작 처리 실패:', error))
+);
 
 chrome.tabs.onActivated.addListener(() => enqueueSync('tab-activated'));
 chrome.tabs.onUpdated.addListener((_tabId, changeInfo) => {
