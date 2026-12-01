@@ -34,10 +34,10 @@ h1 { margin:5px 0 0; font-size:21px; line-height:1.2; letter-spacing:-.8px; }
 .live-dot { width:7px; height:7px; border-radius:50%; background:#a9a5bc; }
 .live-dot.running { background:#73e1b7; box-shadow:0 0 0 4px #73e1b72a; }
 .timer-value { margin:9px 0 11px; color:#fff; font-variant-numeric:tabular-nums; font-size:34px; font-weight:750; letter-spacing:1.1px; }
-.timer-foot { display:flex; align-items:center; justify-content:space-between; gap:10px; padding-top:11px; border-top:1px solid #ffffff30; }
-.timer-foot span { color:#dedbfa; font-size:9px; line-height:1.4; }
-.timer-button { flex:0 0 auto; padding:8px 12px; border:0; border-radius:8px; color:#43389b; background:#fff; font-size:10px; font-weight:800; }
-.timer-button.stop { color:#9b3e5c; background:#ffeaf0; }
+.timer-foot { display:flex; align-items:center; justify-content:space-between; gap:9px; padding-top:11px; border-top:1px solid #ffffff30; }
+.timer-foot > span:first-child { flex:1; color:#dedbfa; font-size:9px; line-height:1.5; }
+.tracking-badge { flex:0 0 auto; padding:6px 8px; border:1px solid #ffffff45; border-radius:999px; color:#fff; background:#ffffff18; font-size:8px; font-weight:800; white-space:nowrap; }
+.timer-card:has(.live-dot.running) .tracking-badge { border-color:#84e2c3; color:#e1fff4; background:#49b98b35; }
 .metric-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:12px 0; }
 .metric { min-height:88px; padding:12px; border:1px solid #eeecf3; border-radius:13px; background:#fff; }
 .metric>span { display:block; color:#858096; font-size:9px; }
