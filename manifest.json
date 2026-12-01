@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Zeta Companion",
   "short_name": "Zeta Companion",
-  "version": "0.4.0",
-  "description": "제타 활성 이용시간을 자동 기록하고 월간 이용 패턴을 분석하는 개인 도구",
+  "version": "0.5.0",
+  "description": "제타 활성 이용시간을 자동 기록하고 일별·월별 이용 패턴을 분석하는 개인 도구",
   "permissions": [
     "storage",
     "sidePanel",
