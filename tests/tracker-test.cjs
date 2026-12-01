@@ -34,9 +34,7 @@ async function run() {
   const alarms = new Map();
 
   class FakeDate extends Date {
-    constructor(...args) {
-      super(...(args.length ? args : [now]));
-    }
+    constructor(...args) { super(...(args.length ? args : [now])); }
     static now() { return now; }
   }
 
@@ -97,24 +95,17 @@ async function run() {
   };
 
   const context = {
-    chrome,
-    crypto: nodeCrypto,
-    Date: FakeDate,
-    Map,
-    Promise,
-    Math,
-    Number,
-    String,
-    Array,
-    Object,
-    RegExp,
-    console
+    chrome, crypto: nodeCrypto, Date: FakeDate, Map, Promise, Math,
+    Number, String, Array, Object, RegExp, console
   };
   vm.runInNewContext(source, context, { filename: 'background.js' });
+
+  await events.installed.fire();
   await flush();
 
   let stats = storage.zetaCompanionStatsV1;
   assert(stats?.activeSession, '제타 탭 활성 상태에서 자동 측정이 시작되어야 합니다.');
+  const originalSessionId = stats.activeSession.id;
   assert(storage.zetaCompanionTrackerStatusV1?.isTracking === true, '측정 상태가 활성으로 저장되어야 합니다.');
   assert(chrome.idle.detectionInterval === 120, '유휴 감지 기준은 120초여야 합니다.');
   assert(alarms.has('zeta-companion-active-usage-heartbeat'), '1분 주기 확인 알람이 생성되어야 합니다.');
@@ -124,37 +115,74 @@ async function run() {
   stats = storage.zetaCompanionStatsV1;
   assert(stats.activeSession.durationSeconds >= 60, '활성 상태의 1분이 누적되어야 합니다.');
 
+  // 다른 탭으로 이동해도 세션은 끝나지 않고 일시 정지되어야 합니다.
   activeTab = { id: 2, url: 'https://example.com/' };
   await events.tabActivated.fire({ tabId: 2, windowId: 1 });
   stats = storage.zetaCompanionStatsV1;
-  assert(stats.activeSession === null, '다른 탭으로 이동하면 측정이 중지되어야 합니다.');
-  assert(stats.sessions.length === 1, '종료한 활성 구간이 세션으로 저장되어야 합니다.');
-  assert(stats.sessions[0].durationSeconds >= 60, '저장된 세션에 실제 활성 시간이 포함되어야 합니다.');
+  assert(stats.activeSession, '탭 전환 후에도 현재 세션을 보존해야 합니다.');
+  assert(stats.activeSession.pausedAt, '다른 탭으로 이동하면 세션이 일시 정지되어야 합니다.');
+  assert(stats.activeSession.id === originalSessionId, '탭 전환으로 세션 ID가 바뀌면 안 됩니다.');
+  assert(stats.sessions.length === 0, '짧은 탭 전환에서 세션을 종료하지 않아야 합니다.');
+  assert(stats.activeSession.durationSeconds >= 60, '일시 정지 전 누적 시간이 보존되어야 합니다.');
   assert(storage.zetaCompanionTrackerStatusV1.reason === 'other-tab', '다른 탭 상태가 표시되어야 합니다.');
 
+  // 짧은 시간 안에 제타로 돌아오면 같은 세션에서 계속 이어집니다.
+  now += 30_000;
   activeTab = { id: 1, url: 'https://zeta-ai.io/ko' };
   await events.tabActivated.fire({ tabId: 1, windowId: 1 });
-  assert(storage.zetaCompanionStatsV1.activeSession, '제타 탭으로 돌아오면 자동 재개되어야 합니다.');
+  stats = storage.zetaCompanionStatsV1;
+  assert(stats.activeSession?.id === originalSessionId, '제타 복귀 시 같은 세션을 이어야 합니다.');
+  assert(!stats.activeSession.pausedAt, '제타 복귀 시 일시 정지 상태를 해제해야 합니다.');
+  assert(stats.sessions.length === 0, '짧은 탭 전환으로 세션 횟수가 증가하면 안 됩니다.');
 
   now += 60_000;
   await events.alarm.fire({ name: 'zeta-companion-active-usage-heartbeat' });
   idleState = 'idle';
   await events.idleState.fire('idle');
   stats = storage.zetaCompanionStatsV1;
-  assert(stats.activeSession === null, '2분 이상 입력이 없어 유휴 상태가 되면 측정이 중지되어야 합니다.');
-  assert(storage.zetaCompanionTrackerStatusV1.reason === 'idle', '유휴 상태가 화면 상태로 저장되어야 합니다.');
+  assert(stats.activeSession?.pausedAt, '유휴 상태에서도 세션을 보존하며 일시 정지해야 합니다.');
+  const durationBeforeIdleResume = stats.activeSession.durationSeconds;
 
   idleState = 'active';
+  now += 30_000;
   await events.idleState.fire('active');
-  assert(storage.zetaCompanionStatsV1.activeSession, '사용자 입력이 다시 발생하면 측정이 재개되어야 합니다.');
+  stats = storage.zetaCompanionStatsV1;
+  assert(stats.activeSession?.id === originalSessionId, '유휴 후 복귀해도 같은 세션을 이어야 합니다.');
+  assert(stats.activeSession.durationSeconds === durationBeforeIdleResume, '유휴 시간은 이용시간에 합산하지 않아야 합니다.');
 
+  // 창을 벗어난 뒤 3시간 이내 복귀하면 같은 세션을 유지합니다.
   focusedWindow = { focused: false, state: 'normal' };
   await events.windowFocus.fire(-1);
+  assert(storage.zetaCompanionStatsV1.activeSession?.pausedAt, '창 포커스 상실 시 세션을 일시 정지해야 합니다.');
+  now += 2 * 60 * 60 * 1000;
+  focusedWindow = { focused: true, state: 'normal' };
+  await events.windowFocus.fire(1);
   stats = storage.zetaCompanionStatsV1;
-  assert(stats.activeSession === null, '브라우저 창 포커스를 잃으면 측정이 중지되어야 합니다.');
-  assert(storage.zetaCompanionTrackerStatusV1.reason === 'window-unfocused', '브라우저 비활성 상태가 저장되어야 합니다.');
+  assert(stats.activeSession?.id === originalSessionId, '3시간 이내 복귀 시 기존 세션을 이어야 합니다.');
 
-  console.log('PASS: 제타 탭 자동 시작, 분 단위 누적, 탭 전환 중지, 복귀 재개, 유휴 중지, 창 포커스 중지');
+  // 3시간 넘게 중단되면 이전 세션을 마감하고 새 세션을 시작합니다.
+  focusedWindow = { focused: false, state: 'normal' };
+  await events.windowFocus.fire(-1);
+  now += 3 * 60 * 60 * 1000 + 1;
+  focusedWindow = { focused: true, state: 'normal' };
+  await events.windowFocus.fire(1);
+  stats = storage.zetaCompanionStatsV1;
+  assert(stats.sessions.length === 1, '3시간 초과 중단 시 이전 세션을 마감해야 합니다.');
+  assert(stats.sessions[0].id === originalSessionId, '마감한 이전 세션을 보존해야 합니다.');
+  assert(stats.activeSession && stats.activeSession.id !== originalSessionId, '3시간 초과 후 새 세션을 시작해야 합니다.');
+  assert(!stats.activeSession.pausedAt, '새 세션은 활성 측정 상태여야 합니다.');
+
+  // Chrome을 완전히 종료하고 다시 시작하면 남아 있던 세션을 마감합니다.
+  const beforeBrowserRestartId = stats.activeSession.id;
+  now += 60_000;
+  await events.alarm.fire({ name: 'zeta-companion-active-usage-heartbeat' });
+  await events.startup.fire();
+  await flush();
+  stats = storage.zetaCompanionStatsV1;
+  assert(stats.sessions.some((session) => session.id === beforeBrowserRestartId), '브라우저 재시작 전 세션이 마감되어야 합니다.');
+  assert(stats.activeSession && stats.activeSession.id !== beforeBrowserRestartId, '브라우저 재시작 후 새로운 세션으로 시작해야 합니다.');
+
+  console.log('PASS: 자동 시작, 탭 전환 일시 정지·복귀, 유휴 일시 정지·복귀, 3시간 초과 새 세션, 브라우저 재시작 새 세션');
 }
 
 run().catch((error) => {
