@@ -106,7 +106,7 @@ zeta-companion/
 ├── sidepanel.js
 ├── icons/
 ├── tests/
-│   ├── smoke-test.cjs
+│   └── smoke-test.cjs
 ├── docs/
 │   ├── 과제_결과물_설명서.md
 │   └── 수동_테스트_체크리스트.md
