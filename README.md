@@ -91,7 +91,7 @@
 Node.js가 설치되어 있다면 프로젝트 폴더에서 아래 명령으로 기본 스모크 테스트를 실행할 수 있습니다.
 
 ```bash
-node tests/smoke-test.cjs
+node tests/smoke-test.cjs && node tests/tracker-test.cjs
 ```
 
 이 테스트는 Manifest V3 설정, 필수 파일 존재, JavaScript 구문, 주요 UI 요소를 검사합니다. 실제 제타 계정에 로그인한 브라우저에서의 입력창 삽입과 대화 DOM 동작을 대체하는 통합 테스트는 아닙니다.
