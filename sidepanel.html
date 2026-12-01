@@ -10,18 +10,16 @@
   <main class="app">
     <header class="topbar">
       <div class="logo">Z</div>
-      <div class="brand"><strong>ZETA COMPANION</strong><span>나만의 플레이 도구</span></div>
+      <div class="brand"><strong>ZETA COMPANION</strong><span>제타 이용 분석 도구</span></div>
       <span class="privacy"><i></i> 로컬 저장</span>
     </header>
-    <nav class="tabs" aria-label="기능 탭">
-      <button class="tab active" data-tab="report" type="button">월간 리포트</button>
-      <button class="tab" data-tab="phrases" type="button">문장 라이브러리</button>
-    </nav>
-    <section id="reportView" class="view active">
+
+    <section id="reportView" class="view">
       <div class="section-heading">
         <div><span class="eyebrow">YOUR PLAY HISTORY</span><h1>이번 달 제타 이용 기록</h1></div>
         <input id="monthPicker" type="month" aria-label="리포트 월 선택">
       </div>
+
       <section class="timer-card">
         <div class="timer-top"><span class="live-dot" id="timerDot"></span><span id="timerStatus">제타 이용 상태 확인 중</span></div>
         <div class="timer-value" id="timerValue">--:--:--</div>
@@ -30,57 +28,29 @@
           <span id="trackingBadge" class="tracking-badge">자동 측정</span>
         </div>
       </section>
+
       <div class="metric-grid">
         <article class="metric"><span>이용 세션</span><strong id="sessionCount">0<span>회</span></strong><small>시작한 세션 기준</small></article>
         <article class="metric"><span>제타 활성 이용시간</span><strong id="playTime">0<span>시간</span></strong><small id="playTimeDetail">0분</small></article>
-        <article class="metric"><span>저장한 장면</span><strong id="sceneCount">0<span>개</span></strong><small>이 확장 프로그램에서 저장</small></article>
-        <article class="metric"><span>저장한 문장</span><strong id="phraseCount">0<span>개</span></strong><small>현재 라이브러리 전체</small></article>
       </div>
-      <section class="panel recent-scenes-panel">
-        <div class="panel-heading"><div><span class="eyebrow">SAVED MOMENTS</span><h2>최근 저장한 장면</h2></div><span id="recentSceneCount" class="panel-total">0개</span></div>
-        <div id="recentScenesList" class="recent-scenes-list"></div>
-        <p class="scene-save-hint">제타 대화에서 문장을 드래그하면 나타나는 ‘✦ 장면 저장’ 버튼으로 보관할 수 있어요.</p>
-      </section>
+
       <section class="panel">
-        <div class="panel-heading"><div><span class="eyebrow">DAILY ACTIVITY</span><h2>일별 플레이 시간</h2></div><span id="monthTotal" class="panel-total">0분</span></div>
-        <div id="dailyChart" class="daily-chart" aria-label="날짜별 플레이 시간 차트"></div>
-        <div class="chart-legend"><span><i></i> 기록된 플레이 시간</span><span id="chartPeak">아직 기록이 없어요</span></div>
+        <div class="panel-heading"><div><span class="eyebrow">DAILY ACTIVITY</span><h2>일별 이용시간</h2></div><span id="monthTotal" class="panel-total">0분</span></div>
+        <div id="dailyChart" class="daily-chart" aria-label="날짜별 제타 이용시간 차트"></div>
+        <div class="chart-legend"><span><i></i> 기록된 활성 이용시간</span><span id="chartPeak">아직 기록이 없어요</span></div>
       </section>
+
       <section class="panel lower-panel">
-        <div class="panel-heading"><div><span class="eyebrow">MONTHLY NOTE</span><h2>이번 달 돌아보기</h2></div></div>
+        <div class="panel-heading"><div><span class="eyebrow">MONTHLY SUMMARY</span><h2>이번 달 돌아보기</h2></div></div>
         <p id="monthlyNote" class="monthly-note">제타 탭이 활성화되어 있고 최근 사용자 활동이 감지되면 이용시간을 자동으로 기록합니다.</p>
         <div class="report-actions"><button id="exportReport" class="secondary-button" type="button">CSV 내보내기</button><button id="resetReport" class="quiet-button" type="button">기록 초기화</button></div>
       </section>
+
       <p class="disclaimer">이용시간은 제타 탭이 선택되어 있고 브라우저 창이 활성 상태이며 최근 2분 안에 키보드·마우스 입력이 감지된 시간을 추정합니다. 2분간 입력이 없으면 일시 중지되므로 읽기만 하는 시간은 일부 빠질 수 있습니다. 제타 계정의 서버 기록이나 실제 메시지 작성 시간은 가져오지 않습니다.</p>
     </section>
-    <section id="phrasesView" class="view">
-      <div class="section-heading phrase-heading">
-        <div><span class="eyebrow">YOUR WORDS, READY TO USE</span><h1>상황별 문장 라이브러리</h1><p>자주 쓰는 표현을 저장하고 대화에 재사용하세요.</p></div>
-      </div>
-      <button id="addPhraseButton" class="add-phrase" type="button"><span>＋</span> 새 문장 추가</button>
-      <label class="search-box"><span>⌕</span><input id="phraseSearch" type="search" placeholder="문장, 제목, 태그 검색"></label>
-      <div id="categoryFilters" class="category-filters" aria-label="문장 카테고리"></div>
-      <section id="phraseList" class="phrase-list" aria-live="polite"></section>
-      <p class="disclaimer">문장은 이 브라우저에만 저장됩니다. '입력창에 넣기'는 제타 화면의 입력창을 찾아 삽입하며, 찾지 못하면 복사로 대체할 수 있습니다.</p>
-    </section>
-    <footer class="footer"><span> ZETA COMPANION · MVP 0.3.0</span><span>개인 브라우저 저장소 사용</span></footer>
+
+    <footer class="footer"><span>ZETA COMPANION · MVP 0.4.0</span><span>개인 브라우저 저장소 사용</span></footer>
   </main>
-  <dialog id="phraseDialog" class="dialog">
-    <form id="phraseForm" method="dialog">
-      <div class="dialog-top"><div><span class="eyebrow">PHRASE EDITOR</span><h2 id="dialogTitle">새 문장 추가</h2></div><button id="closeDialog" class="close-button" type="button" aria-label="닫기">×</button></div>
-      <label class="field-label" for="phraseTitle">문장 제목</label>
-      <input id="phraseTitle" class="field" maxlength="60" placeholder="예: 내 캐릭터 행동은 직접 작성">
-      <label class="field-label" for="phraseCategory">카테고리</label>
-      <select id="phraseCategory" class="field">
-        <option>감정 표현</option><option>행동 묘사</option><option>상황 설명</option><option>스토리 진행</option><option>역할극 규칙</option><option>기타</option>
-      </select>
-      <label class="field-label" for="phraseText">저장할 문장</label>
-      <textarea id="phraseText" class="field text-field" maxlength="2000" placeholder="제타에 입력할 문장을 작성하세요." required></textarea>
-      <label class="field-label" for="phraseTags">태그 (쉼표로 구분, 선택)</label>
-      <input id="phraseTags" class="field" maxlength="160" placeholder="예: 로맨스, 천천히, 묘사">
-      <div class="dialog-actions"><button id="savePhrase" class="primary-button" type="submit">저장하기</button><button id="cancelPhrase" class="secondary-button" type="button">취소</button></div>
-    </form>
-  </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="sidepanel.js"></script>
 </body>
