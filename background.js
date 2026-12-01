@@ -3,7 +3,9 @@ const STATS_KEY = 'zetaCompanionStatsV1';
 const TRACKER_STATUS_KEY = 'zetaCompanionTrackerStatusV1';
 const HEARTBEAT_ALARM = 'zeta-companion-active-usage-heartbeat';
 const IDLE_THRESHOLD_SECONDS = 120;
-const MAX_CHECKPOINT_GAP_MS = 90 * 1000;
+const MAX_CHECKPOINT_GAP_MS = 130 * 1000;
+// 탭 전환이나 일시적인 브라우저 비활성은 같은 세션으로 보존합니다.
+const MAX_RESUME_GAP_MS = 3 * 60 * 60 * 1000;
 
 let syncQueue = Promise.resolve();
 
@@ -101,12 +103,15 @@ function finishActiveSession(stats, now) {
   const active = stats.activeSession;
   if (!active) return false;
 
-  checkpointActiveSession(active, now);
+  // 일시 정지 상태라면 마지막 체크포인트 이후의 비활성 시간은 더하지 않습니다.
+  if (!active.pausedAt) checkpointActiveSession(active, now);
+  const endedAt = Number(active.pausedAt) || now;
+
   if ((Number(active.durationSeconds) || 0) > 0) {
     stats.sessions.push({
       id: active.id,
       startedAt: active.startedAt,
-      endedAt: now,
+      endedAt,
       durationSeconds: active.durationSeconds,
       days: active.days,
       measurement: 'active-tab'
@@ -114,6 +119,18 @@ function finishActiveSession(stats, now) {
   }
   stats.activeSession = null;
   return true;
+}
+
+function pauseActiveSession(active, now) {
+  if (active.pausedAt) return false;
+  checkpointActiveSession(active, now);
+  active.pausedAt = now;
+  return true;
+}
+
+function resumeActiveSession(active, now) {
+  active.pausedAt = null;
+  active.lastCheckpointAt = now;
 }
 
 function startActiveSession(stats, now) {
@@ -195,19 +212,35 @@ async function syncTracker(_reason) {
     if (!active) {
       startActiveSession(stats, now);
       statsChanged = true;
+    } else if (active.pausedAt) {
+      const pausedFor = now - Number(active.pausedAt);
+      if (!Number.isFinite(pausedFor) || pausedFor > MAX_RESUME_GAP_MS) {
+        // 3시간 이상 중단되었으면 이전 세션을 마감하고 새 세션을 시작합니다.
+        finishActiveSession(stats, Number(active.pausedAt));
+        startActiveSession(stats, now);
+      } else {
+        // 짧은 탭 전환·창 전환은 같은 세션으로 이어 붙입니다.
+        resumeActiveSession(active, now);
+      }
+      statsChanged = true;
     } else {
       const gap = now - Number(active.lastCheckpointAt);
-      if (gap > MAX_CHECKPOINT_GAP_MS) {
-        // 장시간 중단된 구간을 제외하고 새로운 측정 구간을 시작합니다.
+      if (gap > MAX_RESUME_GAP_MS) {
+        // 브라우저/컴퓨터가 장시간 꺼져 있었던 구간은 새 세션으로 분리합니다.
         finishActiveSession(stats, Number(active.lastCheckpointAt));
         startActiveSession(stats, now);
+        statsChanged = true;
+      } else if (gap > MAX_CHECKPOINT_GAP_MS) {
+        // 짧은 서비스 워커 중단·절전 공백은 시간에 더하지 않고 같은 세션을 유지합니다.
+        active.lastCheckpointAt = now;
         statsChanged = true;
       } else if (checkpointActiveSession(active, now)) {
         statsChanged = true;
       }
     }
-  } else if (active) {
-    finishActiveSession(stats, now);
+  } else if (active && !active.pausedAt) {
+    // 다른 탭/프로그램/유휴 상태에서는 세션을 끝내지 않고 누적 시간을 보존합니다.
+    pauseActiveSession(active, now);
     statsChanged = true;
   }
 
@@ -245,8 +278,20 @@ chrome.runtime.onInstalled.addListener(() => {
   initializeTracker().catch((error) => console.error('이용 시간 감지 초기화 실패:', error));
 });
 
+async function handleBrowserStartup() {
+  // Chrome을 완전히 종료했다가 다시 켠 경우, 이전 세션의 마지막 기록 지점에서 세션을 마감합니다.
+  const stats = await readStats();
+  const active = stats.activeSession;
+  if (active) {
+    const endAt = Number(active.pausedAt) || Number(active.lastCheckpointAt);
+    finishActiveSession(stats, endAt);
+    await saveStats(stats);
+  }
+  await initializeTracker();
+}
+
 chrome.runtime.onStartup.addListener(() => {
-  initializeTracker().catch((error) => console.error('이용 시간 감지 재시작 실패:', error));
+  handleBrowserStartup().catch((error) => console.error('브라우저 재시작 처리 실패:', error));
 });
 
 chrome.tabs.onActivated.addListener(() => enqueueSync('tab-activated'));
