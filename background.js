@@ -259,7 +259,8 @@ chrome.windows.onFocusChanged.addListener(() => enqueueSync('window-focus-change
 chrome.idle.onStateChanged.addListener(() => enqueueSync('idle-state-changed'));
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === HEARTBEAT_ALARM) enqueueSync('heartbeat');
+  if (alarm.name === HEARTBEAT_ALARM) return enqueueSync('heartbeat');
+  return undefined;
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
