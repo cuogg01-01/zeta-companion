@@ -37,6 +37,8 @@ assert(background.includes('chrome.idle.onStateChanged'), 'Idle state tracking l
 assert(background.includes('chrome.tabs.onActivated'), 'Active tab tracking listener missing');
 assert(background.includes('chrome.windows.onFocusChanged'), 'Window focus tracking listener missing');
 assert(background.includes('chrome.alarms.onAlarm'), 'Heartbeat alarm listener missing');
+assert(background.includes('MAX_RESUME_GAP_MS = 3 * 60 * 60 * 1000'), 'Three-hour resume window missing');
+assert(background.includes('handleBrowserStartup'), 'Browser restart handler missing');
 const sidepanel = fs.readFileSync(path.join(root, 'sidepanel.js'), 'utf8');
 assert(sidepanel.includes("session.measurement !== 'active-tab'"), 'Legacy manual sessions must be excluded from automatic totals');
 assert(sidepanel.includes("session.measurement === 'active-tab'"), 'CSV should count automatic sessions only');
