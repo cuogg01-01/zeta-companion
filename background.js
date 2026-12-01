@@ -239,8 +239,18 @@ async function syncTracker(_reason) {
       }
     }
   } else if (active && !active.pausedAt) {
-    // 다른 탭/프로그램/유휴 상태에서는 세션을 끝내지 않고 누적 시간을 보존합니다.
-    pauseActiveSession(active, now);
+    const gap = now - Number(active.lastCheckpointAt);
+    if (gap > MAX_RESUME_GAP_MS) {
+      // PC 절전·종료 등으로 3시간 넘게 측정이 끊겼다면 마지막 기록 지점에서 마감합니다.
+      finishActiveSession(stats, Number(active.lastCheckpointAt));
+    } else {
+      // 다른 탭/프로그램/유휴 상태에서는 세션을 끝내지 않고 누적 시간을 보존합니다.
+      pauseActiveSession(active, now);
+    }
+    statsChanged = true;
+  } else if (active?.pausedAt && now - Number(active.pausedAt) > MAX_RESUME_GAP_MS) {
+    // 이미 일시 정지된 상태로 3시간 이상 경과하면 기존 세션을 마감합니다.
+    finishActiveSession(stats, Number(active.pausedAt));
     statsChanged = true;
   }
 
@@ -335,5 +345,5 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   return true;
 });
 
-// 이벤트 리스너를 모두 등록한 뒤 서비스 워커가 시작될 때 상태를 복구합니다.
-initializeTracker().catch((error) => console.error('이용 시간 감지 시작 실패:', error));
+// 설치/브라우저 시작 시 초기화하고, 이후에는 탭·유휴·알람 이벤트로 상태를 갱신합니다.
+// 서비스 워커가 단순히 다시 깨어난 상황에서는 브라우저 재시작으로 오인하지 않습니다.
