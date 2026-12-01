@@ -97,7 +97,7 @@ Node.js가 설치되어 있다면 프로젝트 폴더에서 아래 명령으로 
 node tests/smoke-test.cjs && node tests/tracker-test.cjs
 ```
 
-이 테스트는 Manifest V3 설정, 필수 파일 존재, JavaScript 구문, 주요 UI 요소를 검사합니다. 실제 제타 계정에 로그인한 브라우저에서의 입력창 삽입과 대화 DOM 동작을 대체하는 통합 테스트는 아닙니다.
+두 테스트는 Manifest V3 설정과 파일·구문 검사, 모의 Chrome API 환경의 세션 일시 정지·복귀·장시간 중단·브라우저 재시작 흐름을 확인합니다. GitHub Actions에서도 커밋마다 같은 검사를 실행합니다. 실제 제타 계정에 로그인한 브라우저에서의 입력창 삽입과 대화 DOM 동작을 대체하는 통합 테스트는 아닙니다.
 
 수동 테스트 항목은 [수동 테스트 체크리스트](docs/수동_테스트_체크리스트.md)를 참고하세요.
 
@@ -119,6 +119,9 @@ zeta-companion/
 ├── tests/
 │   ├── smoke-test.cjs
 │   └── tracker-test.cjs
+├── .github/
+│   └── workflows/
+│       └── test.yml
 └── docs/
     └── 수동_테스트_체크리스트.md
 ```
