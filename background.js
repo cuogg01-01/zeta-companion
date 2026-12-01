@@ -207,6 +207,7 @@ async function syncTracker(_reason) {
   const stats = await readStats();
   const active = stats.activeSession;
   let statsChanged = false;
+  let sessionEndedByTimeout = false;
 
   if (snapshot.eligible) {
     if (!active) {
@@ -218,6 +219,7 @@ async function syncTracker(_reason) {
         // 3시간 이상 중단되었으면 이전 세션을 마감하고 새 세션을 시작합니다.
         finishActiveSession(stats, Number(active.pausedAt));
         startActiveSession(stats, now);
+        sessionEndedByTimeout = true;
       } else {
         // 짧은 탭 전환·창 전환은 같은 세션으로 이어 붙입니다.
         resumeActiveSession(active, now);
@@ -230,6 +232,7 @@ async function syncTracker(_reason) {
         finishActiveSession(stats, Number(active.lastCheckpointAt));
         startActiveSession(stats, now);
         statsChanged = true;
+        sessionEndedByTimeout = true;
       } else if (gap > MAX_CHECKPOINT_GAP_MS) {
         // 짧은 서비스 워커 중단·절전 공백은 시간에 더하지 않고 같은 세션을 유지합니다.
         active.lastCheckpointAt = now;
@@ -243,6 +246,7 @@ async function syncTracker(_reason) {
     if (gap > MAX_RESUME_GAP_MS) {
       // PC 절전·종료 등으로 3시간 넘게 측정이 끊겼다면 마지막 기록 지점에서 마감합니다.
       finishActiveSession(stats, Number(active.lastCheckpointAt));
+      sessionEndedByTimeout = true;
     } else {
       // 다른 탭/프로그램/유휴 상태에서는 세션을 끝내지 않고 누적 시간을 보존합니다.
       pauseActiveSession(active, now);
@@ -252,10 +256,12 @@ async function syncTracker(_reason) {
     // 이미 일시 정지된 상태로 3시간 이상 경과하면 기존 세션을 마감합니다.
     finishActiveSession(stats, Number(active.pausedAt));
     statsChanged = true;
+    sessionEndedByTimeout = true;
   }
 
   if (statsChanged) await saveStats(stats);
-  await saveTrackerStatus(snapshot.reason, snapshot.eligible && Boolean(stats.activeSession));
+  const statusReason = sessionEndedByTimeout && !snapshot.eligible ? 'session-ended' : snapshot.reason;
+  await saveTrackerStatus(statusReason, snapshot.eligible && Boolean(stats.activeSession));
 }
 
 async function ensureHeartbeatAlarm() {
