@@ -9,7 +9,7 @@ function assert(condition, message) {
 }
 
 assert(manifest.manifest_version === 3, 'Manifest V3 required');
-assert(manifest.version === '0.4.0', 'Expected version 0.4.0');
+assert(manifest.version === '0.5.0', 'Expected version 0.5.0');
 assert(manifest.permissions.includes('storage'), 'storage permission missing');
 assert(manifest.permissions.includes('sidePanel'), 'sidePanel permission missing');
 assert(manifest.host_permissions.includes('https://zeta-ai.io/*'), 'Zeta host permission missing');
