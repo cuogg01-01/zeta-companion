@@ -114,7 +114,8 @@ zeta-companion/
 ├── sidepanel.js
 ├── icons/
 ├── tests/
-│   └── smoke-test.cjs
+│   ├── smoke-test.cjs
+│   └── tracker-test.cjs
 └── docs/
     └── 수동_테스트_체크리스트.md
 ```
