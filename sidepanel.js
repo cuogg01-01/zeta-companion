@@ -146,6 +146,8 @@ function getMonthlyStats(monthKey) {
 
   let sessionCount = 0;
   for (const session of stats.sessions) {
+    // 수동 타이머 버전의 기록은 자동 측정 통계에 섞지 않습니다.
+    if (session.measurement !== 'active-tab') continue;
     const started = new Date(session.startedAt);
     if (`${started.getFullYear()}-${String(started.getMonth() + 1).padStart(2, '0')}` === monthKey) sessionCount += 1;
     for (const segment of (session.days || [])) {
@@ -567,8 +569,9 @@ $('exportReport').addEventListener('click', () => {
   });
   const rows = [['날짜', '플레이 횟수(시작 기준)', '플레이 시간(초)', '저장 장면 수']];
   monthly.dailyRows.forEach((day) => {
-    const startCount = stats.sessions.filter((session) => localDateKey(new Date(session.startedAt)) === day.date).length
-      + (stats.activeSession && localDateKey(new Date(stats.activeSession.startedAt)) === day.date ? 1 : 0);
+    const startCount = stats.sessions.filter((session) =>
+      session.measurement === 'active-tab' && localDateKey(new Date(session.startedAt)) === day.date
+    ).length + (stats.activeSession && localDateKey(new Date(stats.activeSession.startedAt)) === day.date ? 1 : 0);
     rows.push([day.date, startCount, Math.round(day.seconds), perDaySceneCount.get(day.date) || 0]);
   });
   const csv = '\uFEFF' + rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\r\n');
