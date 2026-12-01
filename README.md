@@ -107,9 +107,8 @@ zeta-companion/
 ├── icons/
 ├── tests/
 │   ├── smoke-test.cjs
-│   └── ui-preview.html
 ├── docs/
-│   ├── 제타_익스텐션_설명서.pdf
+│   ├── 과제_결과물_설명서.md
 │   └── 수동_테스트_체크리스트.md
 ├── 기획서.md
 ├── 기능_중복_조사.md
