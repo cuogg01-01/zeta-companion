@@ -36,5 +36,8 @@ assert(background.includes('chrome.idle.onStateChanged'), 'Idle state tracking l
 assert(background.includes('chrome.tabs.onActivated'), 'Active tab tracking listener missing');
 assert(background.includes('chrome.windows.onFocusChanged'), 'Window focus tracking listener missing');
 assert(background.includes('chrome.alarms.onAlarm'), 'Heartbeat alarm listener missing');
+const sidepanel = fs.readFileSync(path.join(root, 'sidepanel.js'), 'utf8');
+assert(sidepanel.includes("session.measurement !== 'active-tab'"), 'Legacy manual sessions must be excluded from automatic totals');
+assert(sidepanel.includes("session.measurement === 'active-tab'"), 'CSV should count automatic sessions only');
 for (const size of [16, 48, 128]) assert(fs.existsSync(path.join(root, `icons/icon-${size}.png`)), `Missing ${size}px icon`);
 console.log('PASS: manifest, required files, JavaScript syntax, icons, and core UI anchors');
