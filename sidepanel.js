@@ -1,13 +1,15 @@
 const STORAGE_KEYS = {
   stats: 'zetaCompanionStatsV1',
   phrases: 'zetaCompanionPhrasesV1',
-  scenes: 'zetaCompanionScenesV1'
+  scenes: 'zetaCompanionScenesV1',
+  tracker: 'zetaCompanionTrackerStatusV1'
 };
 
 const CATEGORIES = ['전체', '감정 표현', '행동 묘사', '상황 설명', '스토리 진행', '역할극 규칙', '기타'];
 const $ = (id) => document.getElementById(id);
 
 let stats = { sessions: [], activeSession: null };
+let trackerStatus = { isTracking: false, reason: 'checking' };
 let phrases = [];
 let scenes = [];
 let selectedCategory = '전체';
@@ -87,10 +89,16 @@ function seedPhrases() {
 }
 
 async function loadData() {
-  const stored = await chrome.storage.local.get([STORAGE_KEYS.stats, STORAGE_KEYS.phrases, STORAGE_KEYS.scenes]);
+  const stored = await chrome.storage.local.get([
+    STORAGE_KEYS.stats,
+    STORAGE_KEYS.phrases,
+    STORAGE_KEYS.scenes,
+    STORAGE_KEYS.tracker
+  ]);
   stats = stored[STORAGE_KEYS.stats] && Array.isArray(stored[STORAGE_KEYS.stats].sessions)
     ? stored[STORAGE_KEYS.stats]
     : { sessions: [], activeSession: null };
+  trackerStatus = stored[STORAGE_KEYS.tracker] || { isTracking: false, reason: 'checking' };
   phrases = Array.isArray(stored[STORAGE_KEYS.phrases]) ? stored[STORAGE_KEYS.phrases] : seedPhrases();
   scenes = Array.isArray(stored[STORAGE_KEYS.scenes]) ? stored[STORAGE_KEYS.scenes] : [];
   if (!Array.isArray(stored[STORAGE_KEYS.phrases])) {
@@ -124,36 +132,6 @@ function splitInterval(startMs, endMs) {
   return result;
 }
 
-async function startSession() {
-  if (stats.activeSession) return;
-  stats.activeSession = { id: crypto.randomUUID(), startedAt: Date.now() };
-  await saveStats();
-  notify('플레이 시간 기록을 시작했어요.');
-}
-
-async function stopSession() {
-  if (!stats.activeSession) return;
-  const endedAt = Date.now();
-  const startedAt = Number(stats.activeSession.startedAt);
-  if (!Number.isFinite(startedAt) || endedAt <= startedAt) {
-    stats.activeSession = null;
-    await saveStats();
-    notify('잘못된 타이머 기록을 정리했어요.');
-    return;
-  }
-  const days = splitInterval(startedAt, endedAt);
-  stats.sessions.push({
-    id: stats.activeSession.id || crypto.randomUUID(),
-    startedAt,
-    endedAt,
-    durationSeconds: Math.round((endedAt - startedAt) / 1000),
-    days
-  });
-  stats.activeSession = null;
-  await saveStats();
-  notify('플레이 시간 기록을 저장했어요.');
-}
-
 function getSelectedMonth() {
   return $('monthPicker').value || currentMonthKey();
 }
@@ -178,13 +156,23 @@ function getMonthlyStats(monthKey) {
   }
 
   if (stats.activeSession?.startedAt) {
-    const start = Number(stats.activeSession.startedAt);
-    const started = new Date(start);
+    const active = stats.activeSession;
+    const started = new Date(active.startedAt);
     if (`${started.getFullYear()}-${String(started.getMonth() + 1).padStart(2, '0')}` === monthKey) sessionCount += 1;
-    for (const segment of splitInterval(start, Date.now())) {
+
+    for (const segment of (active.days || [])) {
       if (!segment.date.startsWith(`${monthKey}-`)) continue;
       const item = daily.get(segment.date);
-      if (item) item.seconds += segment.seconds;
+      if (item) item.seconds += Number(segment.seconds) || 0;
+    }
+
+    const uncheckpointedMs = Date.now() - Number(active.lastCheckpointAt);
+    if (trackerStatus.isTracking && uncheckpointedMs > 0 && uncheckpointedMs <= 90000) {
+      for (const segment of splitInterval(Number(active.lastCheckpointAt), Date.now())) {
+        if (!segment.date.startsWith(`${monthKey}-`)) continue;
+        const item = daily.get(segment.date);
+        if (item) item.seconds += segment.seconds;
+      }
     }
   }
 
@@ -273,11 +261,61 @@ function renderReport() {
   }
 
   const active = stats.activeSession;
-  $('timerDot').classList.toggle('running', Boolean(active));
-  $('timerStatus').textContent = active ? '플레이 시간 기록 중' : '플레이 기록이 꺼져 있어요';
-  $('timerButton').textContent = active ? '플레이 종료' : '플레이 시작';
-  $('timerButton').classList.toggle('stop', Boolean(active));
-  $('timerValue').textContent = active ? formatDuration((Date.now() - active.startedAt) / 1000) : '00:00:00';
+  const isTracking = Boolean(trackerStatus.isTracking && active);
+  const statusCopy = {
+    tracking: {
+      title: '제타 이용시간 자동 측정 중',
+      hint: '제타 탭이 활성화되어 있고 최근 2분 내 사용자 입력이 감지됐어요.',
+      badge: '자동 측정 중'
+    },
+    idle: {
+      title: '사용자 입력 대기 중',
+      hint: '2분 동안 키보드·마우스 입력이 없어 측정을 멈췄어요. 다시 활동하면 자동 재개됩니다.',
+      badge: '일시 중지'
+    },
+    locked: {
+      title: '화면 잠금 감지',
+      hint: '화면이 잠겨 있어 측정을 멈췄어요. 잠금을 해제하고 다시 이용하면 재개됩니다.',
+      badge: '일시 중지'
+    },
+    'window-unfocused': {
+      title: '브라우저 창이 비활성 상태',
+      hint: '다른 프로그램을 사용하거나 브라우저 창이 비활성화되어 기록을 멈췄어요.',
+      badge: '일시 중지'
+    },
+    'other-tab': {
+      title: '다른 탭을 사용 중',
+      hint: '제타 탭을 다시 선택하면 이용시간 측정이 자동으로 재개됩니다.',
+      badge: '대기 중'
+    },
+    'no-tab': {
+      title: '활성 탭을 확인할 수 없어요',
+      hint: '제타 탭을 열면 이용시간 측정이 자동으로 시작됩니다.',
+      badge: '대기 중'
+    },
+    unavailable: {
+      title: '측정 상태 확인 중',
+      hint: '브라우저 탭 상태를 확인하지 못했습니다. 잠시 후 다시 확인합니다.',
+      badge: '확인 중'
+    },
+    checking: {
+      title: '제타 이용 상태 확인 중',
+      hint: '제타 탭이 활성화되면 자동으로 이용시간을 기록합니다.',
+      badge: '자동 측정'
+    }
+  };
+  const copy = statusCopy[trackerStatus.reason] || statusCopy.checking;
+  $('timerDot').classList.toggle('running', isTracking);
+  $('timerStatus').textContent = isTracking ? statusCopy.tracking.title : copy.title;
+  $('trackingHint').textContent = isTracking ? statusCopy.tracking.hint : copy.hint;
+  $('trackingBadge').textContent = isTracking ? statusCopy.tracking.badge : copy.badge;
+
+  if (isTracking && Number.isFinite(Number(active.lastCheckpointAt))) {
+    const pendingMs = Math.min(90000, Math.max(0, Date.now() - Number(active.lastCheckpointAt)));
+    $('timerValue').textContent = formatDuration((Number(active.durationSeconds) || 0) + (pendingMs / 1000));
+  } else {
+    $('timerValue').textContent = '--:--:--';
+  }
 }
 
 function renderAll() {
@@ -512,7 +550,6 @@ function setActiveTab(tabName) {
 }
 
 document.querySelectorAll('.tab').forEach((tab) => tab.addEventListener('click', () => setActiveTab(tab.dataset.tab)));
-$('timerButton').addEventListener('click', () => stats.activeSession ? stopSession() : startSession());
 $('monthPicker').addEventListener('change', renderReport);
 $('phraseSearch').addEventListener('input', renderPhrases);
 $('addPhraseButton').addEventListener('click', () => openPhraseDialog());
@@ -541,9 +578,9 @@ $('exportReport').addEventListener('click', () => {
 
 $('resetReport').addEventListener('click', async () => {
   if (!confirm('플레이 세션 기록과 진행 중인 타이머를 모두 삭제할까요? 저장한 장면과 문장은 삭제되지 않습니다.')) return;
-  stats = { sessions: [], activeSession: null };
+  stats = { sessions: [], activeSession: stats.activeSession };
   await saveStats();
-  notify('플레이 기록을 초기화했어요.');
+  notify('이전 플레이 기록을 초기화했어요. 현재 자동 측정은 계속됩니다.');
 });
 
 function downloadBlob(blob, filename) {
@@ -571,6 +608,10 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     renderReport();
     renderRecentScenes();
   }
+  if (changes[STORAGE_KEYS.tracker]) {
+    trackerStatus = changes[STORAGE_KEYS.tracker].newValue || { isTracking: false, reason: 'checking' };
+    renderReport();
+  }
 });
 
 loadData().catch((error) => {
@@ -578,7 +619,7 @@ loadData().catch((error) => {
   notify('데이터를 불러오지 못했어요. 확장 프로그램을 새로고침해 주세요.');
 });
 
-// 사이드 패널이 열린 동안 타이머 숫자와 리포트 집계를 갱신합니다.
+// 사이드 패널이 열린 동안 현재 자동 측정 구간의 표시 시간을 갱신합니다.
 setInterval(() => {
   if (stats.activeSession) renderReport();
 }, 1000);
