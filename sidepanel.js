@@ -567,7 +567,7 @@ $('exportReport').addEventListener('click', () => {
     const day = String(scene.createdAt).slice(0, 10);
     perDaySceneCount.set(day, (perDaySceneCount.get(day) || 0) + 1);
   });
-  const rows = [['날짜', '플레이 횟수(시작 기준)', '플레이 시간(초)', '저장 장면 수']];
+  const rows = [['날짜', '이용 세션 수(자동 측정)', '제타 활성 이용시간(초)', '저장 장면 수']];
   monthly.dailyRows.forEach((day) => {
     const startCount = stats.sessions.filter((session) =>
       session.measurement === 'active-tab' && localDateKey(new Date(session.startedAt)) === day.date
