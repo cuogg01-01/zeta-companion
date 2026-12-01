@@ -15,6 +15,9 @@ assert(manifest.host_permissions.includes('https://zeta-ai.io/*'), 'Zeta host pe
 assert(manifest.content_scripts?.some((item) => item.js.includes('content.js') && item.all_frames), 'Scene saver content script missing');
 assert(manifest.permissions.includes('scripting'), 'scripting permission missing');
 assert(manifest.permissions.includes('clipboardWrite'), 'clipboardWrite permission missing');
+assert(manifest.permissions.includes('idle'), 'idle permission missing');
+assert(manifest.permissions.includes('alarms'), 'alarms permission missing');
+assert(manifest.permissions.includes('windows'), 'windows permission missing');
 for (const file of ['background.js', 'content.js', 'sidepanel.html', 'sidepanel.css', 'sidepanel.js']) {
   assert(fs.existsSync(path.join(root, file)), `Missing file: ${file}`);
 }
@@ -23,8 +26,15 @@ for (const file of ['background.js', 'content.js', 'sidepanel.js']) {
   new vm.Script(source, { filename: file });
 }
 const html = fs.readFileSync(path.join(root, 'sidepanel.html'), 'utf8');
-assert(html.includes('id="timerButton"'), 'Timer control missing');
+assert(html.includes('id="trackingHint"'), 'Automatic tracking hint missing');
+assert(html.includes('id="trackingBadge"'), 'Automatic tracking badge missing');
+assert(!html.includes('id="timerButton"'), 'Manual timer control should be removed');
 assert(html.includes('id="phraseList"'), 'Phrase list missing');
 assert(html.includes('id="dailyChart"'), 'Daily chart missing');
+const background = fs.readFileSync(path.join(root, 'background.js'), 'utf8');
+assert(background.includes('chrome.idle.onStateChanged'), 'Idle state tracking listener missing');
+assert(background.includes('chrome.tabs.onActivated'), 'Active tab tracking listener missing');
+assert(background.includes('chrome.windows.onFocusChanged'), 'Window focus tracking listener missing');
+assert(background.includes('chrome.alarms.onAlarm'), 'Heartbeat alarm listener missing');
 for (const size of [16, 48, 128]) assert(fs.existsSync(path.join(root, `icons/icon-${size}.png`)), `Missing ${size}px icon`);
 console.log('PASS: manifest, required files, JavaScript syntax, icons, and core UI anchors');
