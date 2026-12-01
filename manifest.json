@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Zeta Companion",
+  "short_name": "Zeta Companion",
+  "version": "0.1.0",
+  "description": "제타 플레이 시간과 장면, 자주 쓰는 문장을 나만의 방식으로 기록하고 관리하는 개인 도구",
+  "permissions": ["storage", "sidePanel", "scripting", "clipboardWrite"],
+  "host_permissions": ["https://zeta-ai.io/*"],
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_title": "Zeta Companion 열기",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "content_scripts": [
+    {
+      "matches": ["https://zeta-ai.io/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "minimum_chrome_version": "116"
+}
