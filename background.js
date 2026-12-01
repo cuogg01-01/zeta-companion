@@ -284,12 +284,6 @@ chrome.runtime.onInstalled.addListener(() => {
     console.warn('사이드 패널 동작 설정 실패:', error);
   });
 
-  chrome.storage.local.get(SCENES_KEY).then((stored) => {
-    if (!Array.isArray(stored[SCENES_KEY])) {
-      return chrome.storage.local.set({ [SCENES_KEY]: [] });
-    }
-  }).catch((error) => console.error('장면 저장소 초기화 실패:', error));
-
   initializeTracker().catch((error) => console.error('이용 시간 감지 초기화 실패:', error));
 });
 
