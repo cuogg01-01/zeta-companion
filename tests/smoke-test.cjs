@@ -44,7 +44,9 @@ assert(background.includes('chrome.idle.onStateChanged'), 'Idle state tracking l
 assert(background.includes('chrome.tabs.onActivated'), 'Active tab tracking listener missing');
 assert(background.includes('chrome.windows.onFocusChanged'), 'Window focus tracking listener missing');
 assert(background.includes('chrome.alarms.onAlarm'), 'Heartbeat alarm listener missing');
-assert(background.includes('MAX_RESUME_GAP_MS = 3 * 60 * 60 * 1000'), 'Three-hour resume window missing');
+assert(background.includes('function nextLocalMidnight(timestamp)'), 'Local midnight boundary helper missing');
+assert(background.includes('isDifferentLocalDay(lastCheckpoint, now)'), 'Daily session rollover check missing');
+assert(!background.includes('MAX_RESUME_GAP_MS'), 'Three-hour cutoff should be removed');
 assert(background.includes('handleBrowserStartup'), 'Browser restart handler missing');
 assert(!background.includes('ZETA_COMPANION_SAVE_SCENE'), 'Scene saving message handler should be removed');
 
