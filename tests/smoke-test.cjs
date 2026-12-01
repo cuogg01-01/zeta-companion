@@ -1,0 +1,30 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const root = path.join(__dirname, '..');
+const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+assert(manifest.manifest_version === 3, 'Manifest V3 required');
+assert(manifest.permissions.includes('storage'), 'storage permission missing');
+assert(manifest.permissions.includes('sidePanel'), 'sidePanel permission missing');
+assert(manifest.host_permissions.includes('https://zeta-ai.io/*'), 'Zeta host permission missing');
+assert(manifest.content_scripts?.some((item) => item.js.includes('content.js') && item.all_frames), 'Scene saver content script missing');
+assert(manifest.permissions.includes('scripting'), 'scripting permission missing');
+assert(manifest.permissions.includes('clipboardWrite'), 'clipboardWrite permission missing');
+for (const file of ['background.js', 'content.js', 'sidepanel.html', 'sidepanel.css', 'sidepanel.js']) {
+  assert(fs.existsSync(path.join(root, file)), `Missing file: ${file}`);
+}
+for (const file of ['background.js', 'content.js', 'sidepanel.js']) {
+  const source = fs.readFileSync(path.join(root, file), 'utf8');
+  new vm.Script(source, { filename: file });
+}
+const html = fs.readFileSync(path.join(root, 'sidepanel.html'), 'utf8');
+assert(html.includes('id="timerButton"'), 'Timer control missing');
+assert(html.includes('id="phraseList"'), 'Phrase list missing');
+assert(html.includes('id="dailyChart"'), 'Daily chart missing');
+for (const size of [16, 48, 128]) assert(fs.existsSync(path.join(root, `icons/icon-${size}.png`)), `Missing ${size}px icon`);
+console.log('PASS: manifest, required files, JavaScript syntax, icons, and core UI anchors');
