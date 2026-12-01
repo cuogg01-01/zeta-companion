@@ -253,11 +253,11 @@ function renderReport() {
   renderDailyChart(monthly);
 
   if (monthly.peak.seconds > 0) {
-    $('chartPeak').textContent = `${Number(monthly.peak.date.slice(-2))}일에 가장 오래 플레이`;
-    $('monthlyNote').textContent = `${monthly.sessionCount}번 플레이했고 총 ${formatShortDuration(monthly.totalSeconds)}을 기록했어요. 가장 오래 이용한 날은 ${monthly.peak.date.replace(`${monthKey}-`, '')}일(${formatShortDuration(monthly.peak.seconds)})입니다.`;
+    $('chartPeak').textContent = `${Number(monthly.peak.date.slice(-2))}일에 가장 오래 이용`;
+    $('monthlyNote').textContent = `${monthly.sessionCount}개 이용 세션에서 총 ${formatShortDuration(monthly.totalSeconds)}을 기록했어요. 가장 오래 이용한 날은 ${monthly.peak.date.replace(`${monthKey}-`, '')}일(${formatShortDuration(monthly.peak.seconds)})입니다.`;
   } else {
     $('chartPeak').textContent = '아직 기록이 없어요';
-    $('monthlyNote').textContent = '플레이 시간을 기록하면 이곳에 이번 달의 활동이 정리됩니다.';
+    $('monthlyNote').textContent = '제타 탭을 활성화해 이용하면 이곳에 이번 달의 자동 측정 기록이 표시됩니다.';
   }
 
   const active = stats.activeSession;
@@ -577,7 +577,7 @@ $('exportReport').addEventListener('click', () => {
 });
 
 $('resetReport').addEventListener('click', async () => {
-  if (!confirm('플레이 세션 기록과 진행 중인 타이머를 모두 삭제할까요? 저장한 장면과 문장은 삭제되지 않습니다.')) return;
+  if (!confirm('이전 플레이 기록을 삭제할까요? 현재 제타 이용시간 자동 측정은 계속되며, 저장한 장면과 문장은 삭제되지 않습니다.')) return;
   stats = { sessions: [], activeSession: stats.activeSession };
   await saveStats();
   notify('이전 플레이 기록을 초기화했어요. 현재 자동 측정은 계속됩니다.');
