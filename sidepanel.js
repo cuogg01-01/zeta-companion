@@ -169,7 +169,7 @@ function getMonthlyStats(monthKey) {
     }
 
     const uncheckpointedMs = Date.now() - Number(active.lastCheckpointAt);
-    if (trackerStatus.isTracking && uncheckpointedMs > 0 && uncheckpointedMs <= 90000) {
+    if (trackerStatus.isTracking && uncheckpointedMs > 0 && uncheckpointedMs <= 130000) {
       for (const segment of splitInterval(Number(active.lastCheckpointAt), Date.now())) {
         if (!segment.date.startsWith(`${monthKey}-`)) continue;
         const item = daily.get(segment.date);
@@ -271,29 +271,29 @@ function renderReport() {
       badge: '자동 측정 중'
     },
     idle: {
-      title: '사용자 입력 대기 중',
-      hint: '2분 동안 키보드·마우스 입력이 없어 측정을 멈췄어요. 다시 활동하면 자동 재개됩니다.',
-      badge: '일시 중지'
+      title: '사용자 입력 대기 · 일시 정지',
+      hint: '2분 동안 입력이 없어 잠시 멈췄어요. 지금까지 누적한 시간은 보존되며 다시 활동하면 이어집니다.',
+      badge: '일시 정지'
     },
     locked: {
-      title: '화면 잠금 감지',
-      hint: '화면이 잠겨 있어 측정을 멈췄어요. 잠금을 해제하고 다시 이용하면 재개됩니다.',
-      badge: '일시 중지'
+      title: '화면 잠금 · 일시 정지',
+      hint: '화면 잠금 중에는 측정하지 않습니다. 해제 후 제타를 이용하면 누적 시간에 이어 기록합니다.',
+      badge: '일시 정지'
     },
     'window-unfocused': {
-      title: '브라우저 창이 비활성 상태',
-      hint: '다른 프로그램을 사용하거나 브라우저 창이 비활성화되어 기록을 멈췄어요.',
-      badge: '일시 중지'
+      title: '브라우저 창 전환 · 일시 정지',
+      hint: '누적 시간은 보존됩니다. 3시간 이내에 제타로 돌아오면 같은 이용 세션으로 이어집니다.',
+      badge: '일시 정지'
     },
     'other-tab': {
-      title: '다른 탭을 사용 중',
-      hint: '제타 탭을 다시 선택하면 이용시간 측정이 자동으로 재개됩니다.',
-      badge: '대기 중'
+      title: '다른 탭으로 이동 · 일시 정지',
+      hint: '누적 시간은 보존됩니다. 제타 탭으로 돌아오면 같은 이용 세션에서 자동 재개됩니다.',
+      badge: '일시 정지'
     },
     'no-tab': {
-      title: '활성 탭을 확인할 수 없어요',
-      hint: '제타 탭을 열면 이용시간 측정이 자동으로 시작됩니다.',
-      badge: '대기 중'
+      title: '제타 탭을 찾을 수 없어요',
+      hint: '누적 시간은 보존됩니다. 제타 탭을 다시 열고 활성화하면 측정이 재개됩니다.',
+      badge: '일시 정지'
     },
     unavailable: {
       title: '측정 상태 확인 중',
@@ -312,11 +312,14 @@ function renderReport() {
   $('trackingHint').textContent = isTracking ? statusCopy.tracking.hint : copy.hint;
   $('trackingBadge').textContent = isTracking ? statusCopy.tracking.badge : copy.badge;
 
-  if (isTracking && Number.isFinite(Number(active.lastCheckpointAt))) {
-    const pendingMs = Math.min(90000, Math.max(0, Date.now() - Number(active.lastCheckpointAt)));
+  if (active) {
+    const pendingMs = isTracking
+      ? Math.min(130000, Math.max(0, Date.now() - Number(active.lastCheckpointAt)))
+      : 0;
+    // 잠시 멈춘 동안에도 이미 누적한 세션 시간은 그대로 보여줍니다.
     $('timerValue').textContent = formatDuration((Number(active.durationSeconds) || 0) + (pendingMs / 1000));
   } else {
-    $('timerValue').textContent = '--:--:--';
+    $('timerValue').textContent = '00:00:00';
   }
 }
 
