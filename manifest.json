@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Zeta Companion",
   "short_name": "Zeta Companion",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "제타 활성 이용시간을 자동 기록하고, 플레이 기록과 자주 쓰는 문장을 관리하는 개인 도구",
   "permissions": [
     "storage",
