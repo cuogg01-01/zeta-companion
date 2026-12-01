@@ -3,8 +3,6 @@ const TRACKER_STATUS_KEY = 'zetaCompanionTrackerStatusV1';
 const HEARTBEAT_ALARM = 'zeta-companion-active-usage-heartbeat';
 const IDLE_THRESHOLD_SECONDS = 120;
 const MAX_CHECKPOINT_GAP_MS = 130 * 1000;
-// 탭 전환이나 일시적인 브라우저 비활성은 같은 세션으로 보존합니다.
-const MAX_RESUME_GAP_MS = 3 * 60 * 60 * 1000;
 
 let syncQueue = Promise.resolve();
 
@@ -20,6 +18,16 @@ function getLocalDateKey(date) {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return year + '-' + month + '-' + day;
+}
+
+function nextLocalMidnight(timestamp) {
+  const date = new Date(timestamp);
+  date.setHours(24, 0, 0, 0);
+  return date.getTime();
+}
+
+function isDifferentLocalDay(firstMs, secondMs) {
+  return getLocalDateKey(new Date(firstMs)) !== getLocalDateKey(new Date(secondMs));
 }
 
 function addIntervalToDays(existingDays, startMs, endMs) {
@@ -206,34 +214,44 @@ async function syncTracker(_reason) {
   const stats = await readStats();
   const active = stats.activeSession;
   let statsChanged = false;
-  let sessionEndedByTimeout = false;
+  let sessionEndedByDay = false;
 
   if (snapshot.eligible) {
     if (!active) {
       startActiveSession(stats, now);
       statsChanged = true;
     } else if (active.pausedAt) {
-      const pausedFor = now - Number(active.pausedAt);
-      if (!Number.isFinite(pausedFor) || pausedFor > MAX_RESUME_GAP_MS) {
-        // 3시간 이상 중단되었으면 이전 세션을 마감하고 새 세션을 시작합니다.
-        finishActiveSession(stats, Number(active.pausedAt));
+      const pausedAt = Number(active.pausedAt);
+      if (isDifferentLocalDay(pausedAt, now)) {
+        // 자정이 지난 뒤 복귀하면 전날 세션을 마감하고 오늘 새 세션을 시작합니다.
+        finishActiveSession(stats, pausedAt);
         startActiveSession(stats, now);
-        sessionEndedByTimeout = true;
+        sessionEndedByDay = true;
       } else {
-        // 짧은 탭 전환·창 전환은 같은 세션으로 이어 붙입니다.
+        // 같은 날짜라면 중단 시간이 길어도 기존 세션을 이어갑니다.
         resumeActiveSession(active, now);
       }
       statsChanged = true;
     } else {
-      const gap = now - Number(active.lastCheckpointAt);
-      if (gap > MAX_RESUME_GAP_MS) {
-        // 브라우저/컴퓨터가 장시간 꺼져 있었던 구간은 새 세션으로 분리합니다.
-        finishActiveSession(stats, Number(active.lastCheckpointAt));
-        startActiveSession(stats, now);
+      const lastCheckpoint = Number(active.lastCheckpointAt);
+      const gap = now - lastCheckpoint;
+      if (isDifferentLocalDay(lastCheckpoint, now)) {
+        const midnight = nextLocalMidnight(lastCheckpoint);
+        if (gap > 0 && gap <= MAX_CHECKPOINT_GAP_MS && midnight >= lastCheckpoint && midnight <= now) {
+          // 자정 전후 체크포인트 공백이 짧으면 정확히 00:00에서 일일 세션을 분리합니다.
+          checkpointActiveSession(active, midnight);
+          finishActiveSession(stats, midnight);
+          startActiveSession(stats, midnight);
+          checkpointActiveSession(stats.activeSession, now);
+        } else {
+          // 자정을 넘긴 긴 공백은 확인되지 않은 시간을 더하지 않고 새 날짜에서 다시 시작합니다.
+          finishActiveSession(stats, lastCheckpoint);
+          startActiveSession(stats, now);
+        }
         statsChanged = true;
-        sessionEndedByTimeout = true;
+        sessionEndedByDay = true;
       } else if (gap > MAX_CHECKPOINT_GAP_MS) {
-        // 짧은 서비스 워커 중단·절전 공백은 시간에 더하지 않고 같은 세션을 유지합니다.
+        // 같은 날짜의 짧은 서비스 워커 중단·절전 공백은 합산하지 않되 세션은 유지합니다.
         active.lastCheckpointAt = now;
         statsChanged = true;
       } else if (checkpointActiveSession(active, now)) {
@@ -241,25 +259,35 @@ async function syncTracker(_reason) {
       }
     }
   } else if (active && !active.pausedAt) {
-    const gap = now - Number(active.lastCheckpointAt);
-    if (gap > MAX_RESUME_GAP_MS) {
-      // PC 절전·종료 등으로 3시간 넘게 측정이 끊겼다면 마지막 기록 지점에서 마감합니다.
-      finishActiveSession(stats, Number(active.lastCheckpointAt));
-      sessionEndedByTimeout = true;
+    const lastCheckpoint = Number(active.lastCheckpointAt);
+    const gap = now - lastCheckpoint;
+    if (isDifferentLocalDay(lastCheckpoint, now)) {
+      const midnight = nextLocalMidnight(lastCheckpoint);
+      if (gap > 0 && gap <= MAX_CHECKPOINT_GAP_MS && midnight >= lastCheckpoint && midnight <= now) {
+        // 비활성 전환이 자정 직후 확인되면 자정에서 세션을 나누고 새 날짜 세션을 일시 정지합니다.
+        checkpointActiveSession(active, midnight);
+        finishActiveSession(stats, midnight);
+        startActiveSession(stats, midnight);
+        pauseActiveSession(stats.activeSession, now);
+      } else {
+        // 날짜를 넘긴 장시간 공백은 마지막으로 확인된 시점에서 전날 세션을 마감합니다.
+        finishActiveSession(stats, lastCheckpoint);
+      }
+      sessionEndedByDay = true;
     } else {
-      // 다른 탭/프로그램/유휴 상태에서는 세션을 끝내지 않고 누적 시간을 보존합니다.
+      // 같은 날짜의 다른 탭·프로그램·유휴 상태에서는 세션과 누적 시간을 보존합니다.
       pauseActiveSession(active, now);
     }
     statsChanged = true;
-  } else if (active?.pausedAt && now - Number(active.pausedAt) > MAX_RESUME_GAP_MS) {
-    // 이미 일시 정지된 상태로 3시간 이상 경과하면 기존 세션을 마감합니다.
+  } else if (active?.pausedAt && isDifferentLocalDay(Number(active.pausedAt), now)) {
+    // 일시 정지한 채 자정을 넘기면 전날 세션을 마감합니다.
     finishActiveSession(stats, Number(active.pausedAt));
     statsChanged = true;
-    sessionEndedByTimeout = true;
+    sessionEndedByDay = true;
   }
 
   if (statsChanged) await saveStats(stats);
-  const statusReason = sessionEndedByTimeout && !snapshot.eligible ? 'session-ended' : snapshot.reason;
+  const statusReason = sessionEndedByDay && !snapshot.eligible ? 'day-ended' : snapshot.reason;
   await saveTrackerStatus(statusReason, snapshot.eligible && Boolean(stats.activeSession));
 }
 
@@ -317,6 +345,5 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   return undefined;
 });
 
-
-// 설치/브라우저 시작 시 초기화하고, 이후에는 탭·유휴·알람 이벤트로 상태를 갱신합니다.
-// 서비스 워커가 단순히 다시 깨어난 상황에서는 브라우저 재시작으로 오인하지 않습니다.
+// 1분 알람과 탭·창·유휴 상태 이벤트를 통해 측정 상태를 갱신합니다.
+// 일일 세션은 기기의 현지 날짜 기준 00:00에 분리하고, Chrome 재시작 시에도 기존 세션을 마감합니다.
